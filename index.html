@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/tewetech/noted/refs/heads/main/favicon-catatan.png">  
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Noted Cloud | Tewe Tech</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Quicksand', 'sans-serif'], // Tetap Quicksand
+                    },
+                    colors: {
+                        accent: {
+                            primary: '#0d9488', // Warna Teal utama
+                            secondary: '#2dd4bf', // Warna Teal terang
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        /* === PENGATURAN DASAR === */
+        body {
+            background-color: #0f172a; /* Dark Slate Background */
+            color: #a1a3a5;
+            overflow: hidden; /* Mencegah scroll pada body utama */
+            font-family: 'Quicksand', sans-serif;
+        }
+
+        /* === BACKGROUND ANIMASI (Dari Tema.html) === */
+        .bg-gradient-animate {
+            background: radial-gradient(circle at 0% 0%, #1e1b4b 0%, transparent 50%),
+                        radial-gradient(circle at 100% 100%, #134e4a 0%, transparent 50%);
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+        }
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* === GLASSMORPHISM & EFEK VISUAL (Dari Tema.html) === */
+        .glass {
+            background: rgba(30, 41, 59, 0.7); /* Transparan gelap */
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        /* Efek Glow Halus */
+        .glow-pulse {
+            box-shadow: 0 0 20px rgba(13, 148, 136, 0.2);
+        }
+
+        /* Tombol & Input Style Baru */
+        .btn-theme {
+            background-color: #0d9488;
+            color: #f1f5f9;
+            transition: all 0.3s ease;
+        }
+        .btn-theme:hover {
+            opacity: 0.9;
+            transform: scale(0.98);
+        }
+        .btn-theme:disabled {
+            background-color: #334155;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #0d9488; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(30, 41, 59, 0.5); }
+
+        /* === MODAL & OVERLAY === */
+        .modal-overlay { 
+            position: fixed; 
+            inset: 0; 
+            background: rgba(0,0,0,0.6); 
+            backdrop-filter: blur(4px);
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            z-index: 1000; 
+            opacity: 0; 
+            visibility: hidden; 
+            transition: 0.4s ease; 
+            padding: 15px; 
+        }
+        .modal-overlay.active { opacity: 1; visibility: visible; }
+        .editor-overlay { z-index: 1100; } 
+        
+        /* Konten Modal (Scale Animation) */
+        .popup-content { 
+            transform: scale(0.95); 
+            transition: 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); 
+        }
+        .modal-overlay.active .popup-content { transform: scale(1); }
+        
+        /* Ukuran Kontainer */
+        .container-width { width: 100%; max-width: 420px; }
+        .notes-width { width: 100%; max-width: 650px; }
+        
+        /* Animasi Badge Versi */
+        @keyframes pulse-text { 0%, 100% { color: #ffffff; } 50% { color: #2dd4bf; } }
+        .version-badge { animation: pulse-text 3s ease-in-out infinite; }
+
+        /* Area Textarea Editor */
+        .editor-textarea { 
+            background: rgba(15, 23, 42, 0.6); 
+            color: #e2e8f0; 
+            border: 1px solid rgba(255, 255, 255, 0.1); 
+            border-radius: 0.75rem; 
+            padding: 1rem; 
+            width: 100%; 
+            height: 100%; 
+            resize: none; 
+            outline: none; 
+            line-height: 1.6; 
+        }
+        .editor-textarea:focus { border-color: #0d9488; }
+
+        /* Drag & Drop Styles */
+        .sortable-ghost { opacity: 0.4; background: #0d9488 !important; border: 2px dashed #2dd4bf; }
+        .drag-handle { cursor: grab; }
+        .drag-handle:active { cursor: grabbing; }
+
+        /* Animasi Item Masuk */
+        .fade-in-up { animation: fadeInUp 0.5s ease-out forwards; opacity: 0; }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    
+    <div class="bg-gradient-animate"></div>
+    <canvas id="bg-canvas"></canvas>
+
+    <div class="fixed inset-0 flex items-center justify-center p-4 z-10">
+        <div class="container-width flex flex-col gap-6 fade-in-up">
+            <div class="text-center">
+                <h1 class="text-4xl font-extrabold tracking-tight mb-1">
+                    <span class="text-accent-primary">Noted</span> Cloud <span class="version-badge text-xs align-top">Tewe</span>
+                </h1>
+                <p class="text-slate-400 text-sm font-medium tracking-wide">Catatan Aman & Terenkripsi v2.1</p>
+            </div>
+
+            <div class="glass p-8 rounded-3xl shadow-2xl border-accent-primary/30 text-center glow-pulse">
+                <div class="mb-6 inline-flex items-center justify-center w-20 h-20 rounded-full bg-accent-primary/20 text-accent-primary relative">
+                    <i class="fas fa-cloud text-4xl"></i>
+                    <div class="absolute inset-0 rounded-full border-2 border-accent-primary/30"></div>
+                </div>
+                
+                <p class="text-slate-400 mb-6 text-sm font-medium">
+                    Simpan ide dan catatan secara real-time dengan keamanan enkripsi Tewe Tech.
+                </p>
+
+                <button onclick="openAuthModal()" class="w-full btn-theme py-3 rounded-xl font-bold text-sm shadow-lg flex items-center justify-center gap-2 hover:shadow-teal-500/20">
+                    <i class="fa-solid fa-lock-open"></i> AKSES CATATAN
+                </button>
+            </div>
+            
+            <div class="text-center text-xs text-slate-600 font-semibold mt-4">
+                &copy; <span id="year"></span> Tewe Tech
+            </div>
+        </div>
+    </div>
+
+    <div id="authModal" class="modal-overlay">
+        <div class="popup-content glass p-8 rounded-3xl shadow-2xl w-[90%] max-w-sm text-center border-accent-primary/30">
+            <div class="mb-4 text-accent-primary text-3xl">
+                <i class="fas fa-shield-halved"></i>
+            </div>
+            <h3 class="text-xl font-bold text-slate-200 mb-2">Verifikasi Akses</h3>
+            <p class="text-slate-400 text-xs mb-6">Masukkan kode keamanan Anda.</p>
+            
+            <input type="password" id="authInputPassword" 
+                class="w-full bg-slate-800/50 border border-slate-600 rounded-xl px-4 py-3 mb-4 text-center font-mono text-accent-primary focus:outline-none focus:border-accent-primary transition placeholder-slate-600" 
+                placeholder="">
+                
+            <div class="flex flex-col gap-3">
+                <button id="authBtnSubmit" onclick="submitAuth()" class="w-full btn-theme py-3 rounded-xl font-bold shadow-lg">
+                    BUKA
+                </button>
+                <button onclick="closeAuthModal()" class="text-xs text-slate-500 hover:text-slate-300 font-semibold transition">
+                    Batalkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="notesModal" class="modal-overlay">
+        <div class="popup-content notes-width glass rounded-3xl shadow-2xl flex flex-col overflow-hidden h-[85vh] border-accent-primary/20">
+            
+            <header class="p-5 border-b border-slate-700/50 flex justify-between items-center bg-slate-900/40">
+                <h2 class="text-xl font-bold text-slate-200 flex items-center gap-3">
+                    <i class="fas fa-folder-open text-accent-primary"></i> Library
+                </h2>
+                <div class="flex gap-2">
+                    <button onclick="fetchNotes()" class="w-9 h-9 flex items-center justify-center bg-white/5 hover:bg-white/10 rounded-xl transition text-slate-300" title="Refresh Data">
+                        <i id="refreshIcon" class="fas fa-rotate text-sm"></i>
+                    </button>
+                    <button onclick="closeNotesModal()" class="w-9 h-9 flex items-center justify-center bg-white/5 hover:bg-red-500/20 hover:text-red-400 rounded-xl transition text-slate-300" title="Tutup">
+                        <i class="fas fa-xmark text-lg"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div class="p-5 bg-slate-900/20 border-b border-slate-700/50">
+                <div class="flex gap-3">
+                    <input type="text" id="newNoteInput" placeholder="Tulis ide baru di sini..." 
+                        class="flex-1 bg-slate-800/60 border border-slate-600/50 text-slate-200 text-sm rounded-xl focus:border-accent-primary focus:ring-1 focus:ring-accent-primary block px-4 py-3 outline-none transition placeholder-slate-500">
+                    <button onclick="addNote()" id="btnAddNote" class="px-6 py-2 btn-theme rounded-xl font-bold text-white text-sm shadow-md flex items-center gap-2">
+                        <i class="fas fa-plus" id="addIcon"></i> <span class="hidden sm:inline">Add</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="notesContainer" class="flex-grow overflow-y-auto p-5 space-y-4 custom-scrollbar">
+                </div>
+
+            <footer class="py-3 px-5 border-t border-slate-700/50 text-center bg-slate-900/40 text-[10px] text-slate-500 font-mono">
+                <i class="fas fa-info-circle mr-1"></i> Klik judul untuk edit. Drag ikon <i class="fas fa-grip-lines text-accent-primary"></i> untuk mengatur urutan.
+            </footer>
+        </div>
+    </div>
+
+    <div id="confirmModal" class="modal-overlay editor-overlay">
+        <div class="popup-content glass p-6 rounded-3xl shadow-2xl w-[90%] max-w-xs text-center border-red-500/30">
+            <div class="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-4 text-red-500 text-2xl">
+                <i class="fas fa-trash-can"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-200 mb-2">Hapus Item?</h3>
+            <p class="text-slate-400 text-xs mb-6 leading-relaxed">Tindakan ini permanen. Data yang dihapus tidak dapat dikembalikan.</p>
+            <div class="flex justify-center gap-3">
+                <button onclick="closeConfirmModal()" class="px-5 py-2.5 text-sm bg-slate-700/50 hover:bg-slate-700 rounded-xl text-slate-300 font-medium transition">Batal</button>
+                <button id="btnConfirmDelete" class="px-5 py-2.5 text-sm bg-red-600 hover:bg-red-700 rounded-xl font-bold text-white shadow-lg transition">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="editorModal" class="modal-overlay editor-overlay">
+        <div class="popup-content notes-width glass rounded-3xl shadow-2xl flex flex-col overflow-hidden h-[80vh] w-[95%] border-accent-primary/20">
+            <header class="p-4 border-b border-slate-700/50 bg-slate-900/40 flex justify-between items-center">
+                <h3 class="text-md font-bold text-accent-secondary flex items-center gap-2">
+                    <i class="fas fa-pen-to-square"></i> Editor Mode
+                </h3>
+                <button onclick="closeEditorModal()" class="text-slate-400 hover:text-white transition w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center">
+                    <i class="fas fa-xmark"></i>
+                </button>
+            </header>
+            <div class="flex-grow p-4 bg-slate-900/30">
+                <textarea id="editorTextarea" class="editor-textarea custom-scrollbar font-mono text-sm"></textarea>
+            </div>
+            <footer class="p-4 border-t border-slate-700/50 bg-slate-900/40 flex justify-end gap-3">
+                <button onclick="closeEditorModal()" class="px-5 py-2 text-sm bg-slate-700/50 hover:bg-slate-700 text-slate-300 rounded-xl transition">Batal</button>
+                <button onclick="saveCurrentNote()" id="btnSaveEditor" class="px-6 py-2 text-sm btn-theme text-white font-bold rounded-xl shadow-md flex items-center gap-2">
+                    <i class="fas fa-floppy-disk" id="saveIcon"></i> Simpan
+                </button>
+            </footer>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="fixed bottom-6 right-6 flex flex-col-reverse gap-3 z-[2000] items-end pointer-events-none"></div>
+
+    <script>
+        // === KONFIGURASI BACKEND GOOGLE APPS SCRIPT ===
+        const GAS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbylx2cM3xuvwfj_3wzM7Ex9JsK9EfInCBoGHcOk3xKWaW9zTsA361s8nie6DWLqmwj2IQ/exec";
+        const NOTES_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz-noJdE45MQU1yt3naS31wh8Tp_pzlZlzXujtjjs3WBULYp5IXezX4voH2KPWPe3CUPA/exec";
+
+        let currentEditingId = null;
+        let deleteIdTarget = null;
+
+        // === FUNGSI ANIMASI BACKGROUND (Diambil dari Tema.html) ===
+        function initLockAnimation() {
+            const canvas = document.getElementById('bg-canvas');
+            const ctx = canvas.getContext('2d');
+            let particles = [];
+            
+            // Mengatur ukuran canvas responsif
+            function resize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            // Menggambar Grid Tipis
+            function drawGrid() {
+                const gridSize = 50;
+                ctx.strokeStyle = 'rgba(13, 148, 136, 0.05)';
+                ctx.lineWidth = 0.5;
+                
+                for (let x = 0; x <= canvas.width; x += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+                }
+                for (let y = 0; y <= canvas.height; y += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+                }
+            }
+
+            // Kelas Partikel
+            class Particle {
+                constructor() { this.reset(); }
+                reset() {
+                    this.x = Math.random() * canvas.width;
+                    this.y = Math.random() * canvas.height;
+                    this.size = Math.random() * 2 + 0.5;
+                    this.speedX = Math.random() * 0.5 - 0.25; // Kecepatan lambat
+                    this.speedY = Math.random() * 0.5 - 0.25;
+                    this.opacity = Math.random() * 0.5 + 0.2;
+                }
+                update() {
+                    this.x += this.speedX;
+                    this.y += this.speedY;
+                    // Memantul jika kena tepi
+                    if (this.x < 0 || this.x > canvas.width) this.speedX *= -1;
+                    if (this.y < 0 || this.y > canvas.height) this.speedY *= -1;
+                }
+                draw() {
+                    ctx.fillStyle = `rgba(13, 148, 136, ${this.opacity})`;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Membuat 80 partikel
+            for (let i = 0; i < 80; i++) particles.push(new Particle());
+
+            // Loop Animasi
+            function animate() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawGrid();
+                particles.forEach(p => { p.update(); p.draw(); });
+                requestAnimationFrame(animate);
+            }
+            animate();
+        }
+
+        // === FUNGSI UTILITY UI ===
+        
+        // Menampilkan Notifikasi Toast
+        function showToast(msg, type = "success") {
+            const container = document.getElementById('toastContainer');
+            const t = document.createElement('div');
+            
+            let colorClass = type === 'error' ? 'bg-red-500/90 border-red-500' : 
+                             (type === 'warning' ? 'bg-amber-500/90 border-amber-500' : 'bg-teal-600/90 border-teal-500');
+            
+            t.className = `glass border ${colorClass} px-4 py-3 rounded-xl text-white text-xs font-bold transition-all duration-300 transform translate-y-2 opacity-0 flex items-center gap-3 shadow-lg backdrop-blur-md`;
+            t.innerHTML = `<i class="fas ${type === 'success' ? 'fa-check' : 'fa-circle-exclamation'}"></i> <span>${msg}</span>`;
+            
+            container.appendChild(t);
+            
+            // Animasi Masuk
+            requestAnimationFrame(() => { t.style.opacity = '1'; t.style.transform = 'translateY(0)'; });
+            
+            // Animasi Keluar Otomatis
+            setTimeout(() => { 
+                t.style.opacity = '0'; 
+                t.style.transform = 'translateY(10px)'; 
+                setTimeout(() => t.remove(), 300); 
+            }, 3000);
+        }
+
+        // === LOGIKA AUTENTIKASI ===
+        function openAuthModal() {
+            const modal = document.getElementById('authModal');
+            const input = document.getElementById('authInputPassword');
+            modal.classList.add('active'); 
+            input.value = ""; 
+            setTimeout(() => input.focus(), 100); 
+        }
+
+        function closeAuthModal() { document.getElementById('authModal').classList.remove('active'); }
+
+        async function submitAuth() {
+            const input = document.getElementById('authInputPassword');
+            const btn = document.getElementById('authBtnSubmit');
+            const password = input.value;
+            
+            if (!password) return showToast("Masukkan kode akses", "warning");
+            
+            // Ubah tombol jadi loading
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<div class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin mx-auto"></div>'; 
+            btn.disabled = true;
+            
+            try {
+                // Request ke GAS
+                const response = await fetch(GAS_SCRIPT_URL, { 
+                    method: 'POST', 
+                    body: JSON.stringify({ action: 'verifyPassword', password: password }) 
+                });
+                const result = await response.json();
+                
+                if (result.status === "success") { 
+                    showToast("Akses Diterima");
+                    closeAuthModal(); 
+                    openNotesModal(); 
+                } else { 
+                    throw new Error("Kode Akses Salah"); 
+                }
+            } catch (error) { 
+                showToast(error.message, "error"); 
+                input.value = ""; 
+                input.focus();
+            } finally { 
+                btn.innerHTML = originalText; 
+                btn.disabled = false; 
+            }
+        }
+
+        // === MANAJEMEN CATATAN (CRUD) ===
+        function openNotesModal() { document.getElementById('notesModal').classList.add('active'); fetchNotes(); }
+        function closeNotesModal() { document.getElementById('notesModal').classList.remove('active'); }
+
+        // Mengambil Data Catatan
+        async function fetchNotes() {
+            const container = document.getElementById('notesContainer');
+            const icon = document.getElementById('refreshIcon');
+            if(icon) icon.classList.add('fa-spin');
+            
+            try {
+                const response = await fetch(NOTES_SCRIPT_URL);
+                const data = await response.json();
+                renderNotes(data);
+                initSortable(); 
+            } catch (error) { 
+                showToast("Gagal mengambil data", "error"); 
+            } finally { 
+                if(icon) icon.classList.remove('fa-spin'); 
+            }
+        }
+
+        // Render HTML List Catatan
+        function renderNotes(notes) {
+            const container = document.getElementById('notesContainer');
+            container.innerHTML = "";
+            
+            if (!notes || notes.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center text-slate-500 mt-10 flex flex-col items-center opacity-50">
+                        <i class="fas fa-box-open text-4xl mb-2"></i>
+                        <span class="text-xs italic">Belum ada catatan tersimpan...</span>
+                    </div>`;
+                return;
+            }
+
+            notes.forEach((note, index) => {
+                const div = document.createElement('div');
+                div.setAttribute('data-content', note.content);
+                div.setAttribute('data-modified', note.modified);
+                // Style Glass untuk Item
+                div.className = "note-item group glass p-4 rounded-2xl hover:bg-slate-800/80 transition-all duration-300 relative overflow-hidden border-transparent hover:border-accent-primary/30";
+                div.style.animation = `fadeInUp 0.4s ease-out forwards ${index * 0.05}s`;
+                div.style.opacity = '0'; // Awal transparan untuk animasi
+                
+                const lines = note.content.split('\n');
+                const title = lines[0] || "Tanpa Judul";
+                const preview = lines.slice(1).join(' ') || "Tidak ada deskripsi...";
+
+                div.innerHTML = `
+                    <div class="flex justify-between items-start gap-3">
+                        <div class="flex-grow min-w-0">
+                            <h4 class="drag-handle font-bold text-accent-secondary text-sm truncate mb-1 cursor-pointer hover:text-accent-primary transition" 
+                                onclick="openEditor(${note.id}, ${JSON.stringify(note.content).replace(/"/g, '&quot;')})">
+                                <i class="fas fa-grip-lines mr-2 text-slate-600 hover:text-white"></i>${title}
+                            </h4>
+                            <p class="text-[10px] text-slate-500 font-mono mb-1"><i class="far fa-clock mr-1"></i> ${note.modified}</p>
+                            <p class="text-xs text-slate-400 truncate opacity-80">${preview}</p>
+                        </div>
+                        <button onclick="confirmDelete(${note.id})" class="text-slate-600 hover:text-red-400 hover:bg-red-500/10 w-8 h-8 rounded-lg flex items-center justify-center transition">
+                            <i class="fas fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        // Inisialisasi Drag & Drop
+        function initSortable() {
+            const container = document.getElementById('notesContainer');
+            Sortable.create(container, {
+                handle: '.drag-handle',
+                animation: 200,
+                ghostClass: 'sortable-ghost',
+                onEnd: async function() {
+                    const items = Array.from(container.querySelectorAll('[data-content]'));
+                    const newOrderData = items.map(el => ({
+                        content: el.getAttribute('data-content'),
+                        modified: el.getAttribute('data-modified')
+                    }));
+                    
+                    showToast("Menyimpan urutan...", "warning");
+                    try {
+                        await fetch(NOTES_SCRIPT_URL, {
+                            method: "POST",
+                            body: JSON.stringify({ action: "reorder", data: newOrderData })
+                        });
+                        showToast("Urutan tersimpan!");
+                        // fetchNotes(); // Opsional: Refresh ulang
+                    } catch (e) {
+                        showToast("Gagal menyimpan posisi", "error");
+                    }
+                }
+            });
+        }
+
+        // === EDITOR LOGIC ===
+        function openEditor(id, content) {
+            currentEditingId = id;
+            const textarea = document.getElementById('editorTextarea');
+            textarea.value = content;
+            document.getElementById('editorModal').classList.add('active');
+            setTimeout(() => textarea.focus(), 100);
+        }
+
+        function closeEditorModal() { document.getElementById('editorModal').classList.remove('active'); }
+
+        async function saveCurrentNote() {
+            if (!currentEditingId) return;
+            const newContent = document.getElementById('editorTextarea').value;
+            const btn = document.getElementById('btnSaveEditor');
+            
+            const originalContent = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Saving';
+            btn.disabled = true;
+            
+            try {
+                await fetch(NOTES_SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({ action: "update", id: currentEditingId, content: newContent })
+                });
+                showToast("Perubahan disimpan");
+                closeEditorModal();
+                fetchNotes();
+            } catch (e) { 
+                showToast("Gagal menyimpan", "error"); 
+            } finally { 
+                btn.innerHTML = originalContent;
+                btn.disabled = false; 
+            }
+        }
+
+        // === TAMBAH DATA ===
+        async function addNote() {
+            const input = document.getElementById('newNoteInput');
+            const btn = document.getElementById('btnAddNote');
+            const content = input.value.trim();
+            
+            if (!content) return showToast("Isi catatan tidak boleh kosong", "warning");
+            
+            const originalContent = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
+            btn.disabled = true;
+            
+            try {
+                await fetch(NOTES_SCRIPT_URL, { method: "POST", body: JSON.stringify({ action: "add", content: content }) });
+                showToast("Catatan baru ditambahkan");
+                input.value = "";
+                fetchNotes();
+            } catch (e) { 
+                showToast("Gagal menambah data", "error"); 
+            } finally {
+                btn.innerHTML = originalContent;
+                btn.disabled = false;
+            }
+        }
+
+        // === HAPUS DATA ===
+        function confirmDelete(id) {
+            deleteIdTarget = id;
+            document.getElementById('confirmModal').classList.add('active');
+            document.getElementById('btnConfirmDelete').onclick = proceedDelete;
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmModal').classList.remove('active');
+            deleteIdTarget = null;
+        }
+
+        async function proceedDelete() {
+            if (!deleteIdTarget) return;
+            const btn = document.getElementById('btnConfirmDelete');
+            const originalText = btn.innerText;
+            
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Hapus...';
+            btn.disabled = true;
+
+            try {
+                await fetch(NOTES_SCRIPT_URL, { method: "POST", body: JSON.stringify({ action: "delete", id: deleteIdTarget }) });
+                showToast("Berhasil dihapus");
+                closeConfirmModal();
+                fetchNotes();
+            } catch (e) { 
+                showToast("Gagal menghapus", "error"); 
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+
+        // === EVENT LISTENER AWAL ===
+        document.addEventListener("DOMContentLoaded", function() {
+            // Jalankan animasi background
+            initLockAnimation();
+            
+            // Set Tahun Copyright
+            document.getElementById("year").textContent = new Date().getFullYear();
+
+            // Shortcut Enter pada Input
+            document.getElementById('newNoteInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') addNote(); });
+            document.getElementById('authInputPassword').addEventListener('keypress', (e) => { if (e.key === 'Enter') submitAuth(); });
+        });
+    </script>
+</body>
+</html>
